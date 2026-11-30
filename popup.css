@@ -649,3 +649,10 @@ select:focus {
   line-clamp: unset;
   overflow: visible;
 }
+/* 公式マイリスト送信モード（Fork版） */
+#send-bar { display: flex; gap: 6px; align-items: center; padding: 8px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--nl-border); }
+#send-bar.hidden { display: none; }
+#send-count { font-size: 12px; color: var(--nl-text); margin-right: auto; }
+.send-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--nl-text); cursor: pointer; margin-bottom: 4px; }
+.send-check input { width: 15px; height: 15px; accent-color: var(--nl-primary); cursor: pointer; flex-shrink: 0; }
+.video-item.selected { outline: 2px solid var(--nl-primary); outline-offset: -2px; }

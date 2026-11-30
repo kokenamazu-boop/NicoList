@@ -70,7 +70,19 @@
         <button id="btn-refresh-videos" class="action-btn" title="動画情報を最新に更新">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
         </button>
+        <button id="btn-send-official" class="action-btn" title="選択した動画をニコニコの公式マイリストへ送る">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
       </div>
+    </div>
+
+    <!-- 公式マイリスト送信バー -->
+    <div id="send-bar" class="hidden">
+      <span id="send-count">0件選択中</span>
+      <button id="btn-send-all" class="action-btn">全選択</button>
+      <button id="btn-send-none" class="action-btn">解除</button>
+      <button id="btn-send-exec" class="action-btn primary">送信先を選ぶ</button>
+      <button id="btn-send-cancel" class="action-btn">やめる</button>
     </div>
 
     <div id="videos-container" class="scrollable"></div>
@@ -168,6 +180,23 @@
       <div class="modal-buttons">
         <button id="btn-modal-text-cancel" class="action-btn">キャンセル</button>
         <button id="btn-modal-text-save" class="action-btn primary">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 公式マイリスト送信モーダル -->
+  <div id="modal-send" class="modal-overlay hidden">
+    <div class="modal-content">
+      <h3>公式マイリストへ送る</h3>
+      <p class="settings-desc" style="margin:0;">送信先のマイリスト</p>
+      <select id="send-mylist-select" class="modal-input"></select>
+      <label style="display:flex; gap:8px; align-items:flex-start; font-size:12px; cursor:pointer; line-height:1.5;">
+        <input type="checkbox" id="send-remove-after" checked style="margin-top:2px;"> <span>送信後に NicoList のリストから削除する（追加済みだった動画も削除します。失敗した動画は残ります）</span>
+      </label>
+      <div id="send-progress" style="font-size:12px; min-height:16px;"></div>
+      <div class="modal-buttons">
+        <button id="btn-modal-send-cancel" class="action-btn">キャンセル</button>
+        <button id="btn-modal-send-exec" class="action-btn primary">送信する</button>
       </div>
     </div>
   </div>
