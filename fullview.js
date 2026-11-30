@@ -770,6 +770,7 @@
 
     const targets = (currentVideos || []).filter(v => sendSelected.has(v.id));
     let added = 0, duplicated = 0, failed = 0, removed = 0, skipped = 0, done = 0;
+    let firstError = '';
     for (const video of targets) {
       done++;
       progress.textContent = `送信中… ${done}/${targets.length}件`;
@@ -779,13 +780,13 @@
       let okForRemove = false;
       if (res && res.success) { added++; okForRemove = true; }
       else if (res && res.duplicate) { duplicated++; okForRemove = true; }
-      else { failed++; }
+      else { failed++; if (!firstError) firstError = (res && res.error) || '応答なし'; }
       if (removeAfter && okForRemove) {
         await chrome.runtime.sendMessage({ action: 'removeVideo', videoDbId: video.id });
         removed++;
       }
     }
-    progress.textContent = `完了：追加 ${added}件／追加済み ${duplicated}件／失敗 ${failed}件${skipped ? `／対象外 ${skipped}件` : ''}${removeAfter ? `／NicoListから削除 ${removed}件` : ''}（送信先：${mylistName}）`;
+    progress.textContent = `完了：追加 ${added}件／追加済み ${duplicated}件／失敗 ${failed}件${skipped ? `／対象外 ${skipped}件` : ''}${removeAfter ? `／NicoListから削除 ${removed}件` : ''}（送信先：${mylistName}）${failed ? `／失敗の理由：${firstError}` : ''}`;
     cancelBtn.disabled = false;
     cancelBtn.textContent = '閉じる';
     setSendMode(false);
