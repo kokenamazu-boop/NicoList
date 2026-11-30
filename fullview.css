@@ -427,3 +427,5 @@ svg { flex-shrink: 0; }
 .fv-send-check input { width: 16px; height: 16px; accent-color: var(--nl-primary); cursor: pointer; flex-shrink: 0; }
 .fv-video-card.fv-selected { outline: 2px solid var(--nl-primary); outline-offset: -2px; }
 #fv-send-bar { flex-wrap: wrap; }
+.fv-video-card.fv-send-mode { cursor: pointer; }
+.fv-video-card.fv-send-mode .fv-send-check input { pointer-events: none; }

@@ -30,6 +30,8 @@
   // 公式マイリスト送信モード（Fork版）
   let sendMode = false;
   const sendSelected = new Set(); // video.id (DB id)
+  let displayVideos = []; // 現在の表示順（Shift範囲選択用）
+  let sendAnchorIndex = null; // 範囲選択の起点
 
   // DOM
   const listsContainer = document.getElementById('fv-lists-container');
@@ -531,6 +533,7 @@
     });
 
     countEl.textContent = `${filtered.length}件`;
+    displayVideos = filtered;
     videosContainer.innerHTML = '';
 
     if (filtered.length === 0) {
@@ -598,6 +601,7 @@
   function createVideoCard(video) {
     const el = document.createElement('div');
     el.className = 'fv-video-card';
+    el._nlVideoId = video.id;
 
     let watchUrl = `https://www.nicovideo.jp/watch/${video.videoId}`;
     if (video.site === 'youtube') watchUrl = `https://www.youtube.com/watch?v=${video.videoId}`;
@@ -618,7 +622,7 @@
         ${video.thumbnailUrl ? `<img src="${escapeHtml(video.thumbnailUrl)}" loading="lazy">` : ''}
       </a>
       <div class="fv-video-info">
-        ${sendMode ? `<label class="fv-send-check"><input type="checkbox" class="fv-send-checkbox" ${sendSelected.has(video.id) ? 'checked' : ''}> 公式マイリストへ送る</label>` : ''}
+        ${sendMode ? `<span class="fv-send-check"><input type="checkbox" class="fv-send-checkbox" tabindex="-1" ${sendSelected.has(video.id) ? 'checked' : ''}> 公式マイリストへ送る</span>` : ''}
         <a href="${watchUrl}" target="_blank" class="fv-video-title">${escapeHtml(video.title)}</a>
 
         <div class="fv-video-posted-date">${postedDateStr}</div>
@@ -646,13 +650,14 @@
       </div>
     `;
 
-    const sendCb = el.querySelector('.fv-send-checkbox');
-    if (sendCb) {
+    if (sendMode) {
+      el.classList.add('fv-send-mode');
       if (sendSelected.has(video.id)) el.classList.add('fv-selected');
-      sendCb.addEventListener('change', () => {
-        if (sendCb.checked) sendSelected.add(video.id); else sendSelected.delete(video.id);
-        el.classList.toggle('fv-selected', sendCb.checked);
-        updateSendBar();
+      // 送信モード中はカード全体がチェックの切り替えになる（動画へのリンクは無効化）
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return; // メモ・削除ボタンは通常動作のまま
+        e.preventDefault();
+        toggleSendSelection(video, e.shiftKey);
       });
     }
 
@@ -706,9 +711,39 @@
 
   function setSendMode(on) {
     sendMode = on;
-    if (!on) sendSelected.clear();
+    if (!on) { sendSelected.clear(); sendAnchorIndex = null; }
     updateSendBar();
     filterAndRenderVideos();
+  }
+
+  // カードクリックで選択を切り替える。Shift+クリックで前回クリック位置からの範囲をまとめて切り替える
+  function toggleSendSelection(video, shiftKey) {
+    const idx = displayVideos.findIndex(v => v.id === video.id);
+    const newState = !sendSelected.has(video.id);
+    if (shiftKey && sendAnchorIndex != null && idx >= 0) {
+      const a = Math.min(sendAnchorIndex, idx);
+      const b = Math.max(sendAnchorIndex, idx);
+      for (let i = a; i <= b; i++) {
+        const v = displayVideos[i];
+        if (!v) continue;
+        if (newState) sendSelected.add(v.id); else sendSelected.delete(v.id);
+      }
+    } else {
+      if (newState) sendSelected.add(video.id); else sendSelected.delete(video.id);
+    }
+    if (idx >= 0) sendAnchorIndex = idx;
+    syncSendSelectionUI();
+    updateSendBar();
+  }
+
+  // 描画済みカードのチェック表示を Set の状態に合わせる（未描画分は描画時に反映される）
+  function syncSendSelectionUI() {
+    videosContainer.querySelectorAll('.fv-video-card').forEach(card => {
+      const on = sendSelected.has(card._nlVideoId);
+      card.classList.toggle('fv-selected', on);
+      const cb = card.querySelector('.fv-send-checkbox');
+      if (cb) cb.checked = on;
+    });
   }
 
   function closeSendModal() {
