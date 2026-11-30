@@ -80,6 +80,16 @@
           <button id="btn-fv-refresh" class="fv-action-btn" title="動画情報を最新に更新">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> 情報更新
           </button>
+          <button id="btn-fv-send-official" class="fv-action-btn" title="選択した動画をニコニコの公式マイリストへ送る">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> 公式へ送る
+          </button>
+        </div>
+        <div id="fv-send-bar" class="hidden" style="display:none; gap:8px; align-items:center; margin-top:8px;">
+          <span id="fv-send-count" style="font-size:13px;">0件選択中</span>
+          <button id="btn-fv-send-all" class="fv-action-btn">全選択</button>
+          <button id="btn-fv-send-none" class="fv-action-btn">選択解除</button>
+          <button id="btn-fv-send-exec" class="fv-action-btn primary">送信先を選ぶ</button>
+          <button id="btn-fv-send-cancel" class="fv-action-btn">やめる</button>
         </div>
       </div>
 
@@ -96,6 +106,23 @@
       <div class="fv-modal-buttons">
         <button id="btn-fv-modal-text-cancel" class="fv-action-btn">キャンセル</button>
         <button id="btn-fv-modal-text-save" class="fv-action-btn primary">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 公式マイリスト送信モーダル -->
+  <div id="fv-modal-send" class="fv-modal-overlay hidden">
+    <div class="fv-modal-content">
+      <h3>公式マイリストへ送る</h3>
+      <p style="font-size:13px; margin:0;">送信先のマイリスト</p>
+      <select id="fv-send-mylist-select" class="fv-modal-input"></select>
+      <label style="display:flex; gap:8px; align-items:center; font-size:13px; cursor:pointer;">
+        <input type="checkbox" id="fv-send-remove-after" checked> 送信後に NicoList のリストから削除する（追加済みだった動画も削除します。失敗した動画は残ります）
+      </label>
+      <div id="fv-send-progress" style="font-size:13px; min-height:18px;"></div>
+      <div class="fv-modal-buttons">
+        <button id="btn-fv-send-modal-cancel" class="fv-action-btn">キャンセル</button>
+        <button id="btn-fv-send-modal-exec" class="fv-action-btn primary">送信する</button>
       </div>
     </div>
   </div>

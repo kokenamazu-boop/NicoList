@@ -421,3 +421,9 @@ svg { flex-shrink: 0; }
   transition: 0.2s;
 }
 .fv-update-close:hover { color: var(--nl-text); }
+
+/* 公式マイリスト送信モード（Fork版） */
+.fv-send-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--nl-text); cursor: pointer; margin-bottom: 6px; }
+.fv-send-check input { width: 16px; height: 16px; accent-color: var(--nl-primary); cursor: pointer; flex-shrink: 0; }
+.fv-video-card.fv-selected { outline: 2px solid var(--nl-primary); outline-offset: -2px; }
+#fv-send-bar { flex-wrap: wrap; }

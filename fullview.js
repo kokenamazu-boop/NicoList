@@ -27,6 +27,9 @@
   let viewMode = 'grid'; // 'grid' | 'list'
   let draggedItem = null;
   let currentVideos = [];
+  // 公式マイリスト送信モード（Fork版）
+  let sendMode = false;
+  const sendSelected = new Set(); // video.id (DB id)
 
   // DOM
   const listsContainer = document.getElementById('fv-lists-container');
@@ -85,6 +88,18 @@
   document.getElementById('btn-fv-play-cont').addEventListener('click', () => handlePlay(false));
   document.getElementById('btn-fv-play-shuffle').addEventListener('click', () => handlePlay(true));
   document.getElementById('btn-fv-refresh').addEventListener('click', handleRefreshVideos);
+  document.getElementById('btn-fv-send-official').addEventListener('click', () => setSendMode(!sendMode));
+  document.getElementById('btn-fv-send-cancel').addEventListener('click', () => setSendMode(false));
+  document.getElementById('btn-fv-send-all').addEventListener('click', () => {
+    (currentVideos || []).forEach(v => sendSelected.add(v.id));
+    updateSendBar(); filterAndRenderVideos();
+  });
+  document.getElementById('btn-fv-send-none').addEventListener('click', () => {
+    sendSelected.clear(); updateSendBar(); filterAndRenderVideos();
+  });
+  document.getElementById('btn-fv-send-exec').addEventListener('click', openSendModal);
+  document.getElementById('btn-fv-send-modal-cancel').addEventListener('click', closeSendModal);
+  document.getElementById('btn-fv-send-modal-exec').addEventListener('click', executeSendToOfficial);
 
   // Fork版: 共有コード読込ボタンは無効化のため削除済み
 
@@ -603,6 +618,7 @@
         ${video.thumbnailUrl ? `<img src="${escapeHtml(video.thumbnailUrl)}" loading="lazy">` : ''}
       </a>
       <div class="fv-video-info">
+        ${sendMode ? `<label class="fv-send-check"><input type="checkbox" class="fv-send-checkbox" ${sendSelected.has(video.id) ? 'checked' : ''}> 公式マイリストへ送る</label>` : ''}
         <a href="${watchUrl}" target="_blank" class="fv-video-title">${escapeHtml(video.title)}</a>
 
         <div class="fv-video-posted-date">${postedDateStr}</div>
@@ -629,6 +645,16 @@
         </div>
       </div>
     `;
+
+    const sendCb = el.querySelector('.fv-send-checkbox');
+    if (sendCb) {
+      if (sendSelected.has(video.id)) el.classList.add('fv-selected');
+      sendCb.addEventListener('change', () => {
+        if (sendCb.checked) sendSelected.add(video.id); else sendSelected.delete(video.id);
+        el.classList.toggle('fv-selected', sendCb.checked);
+        updateSendBar();
+      });
+    }
 
     const memoEl = el.querySelector('.fv-video-memo');
     if (memoEl) {
@@ -665,6 +691,106 @@
     });
 
     return el;
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  //  公式マイリストへ一括送信（Fork版）
+  // ═══════════════════════════════════════════════════════════
+  function updateSendBar() {
+    const bar = document.getElementById('fv-send-bar');
+    if (sendMode) { bar.classList.remove('hidden'); bar.style.display = 'flex'; }
+    else { bar.classList.add('hidden'); bar.style.display = 'none'; }
+    document.getElementById('fv-send-count').textContent = `${sendSelected.size}件選択中`;
+    document.getElementById('btn-fv-send-exec').disabled = sendSelected.size === 0;
+  }
+
+  function setSendMode(on) {
+    sendMode = on;
+    if (!on) sendSelected.clear();
+    updateSendBar();
+    filterAndRenderVideos();
+  }
+
+  function closeSendModal() {
+    document.getElementById('fv-modal-send').classList.add('hidden');
+  }
+
+  async function openSendModal() {
+    if (sendSelected.size === 0) return;
+    const modal = document.getElementById('fv-modal-send');
+    const select = document.getElementById('fv-send-mylist-select');
+    const progress = document.getElementById('fv-send-progress');
+    const execBtn = document.getElementById('btn-fv-send-modal-exec');
+    const cancelBtn = document.getElementById('btn-fv-send-modal-cancel');
+    modal.classList.remove('hidden');
+    cancelBtn.textContent = 'キャンセル';
+    cancelBtn.disabled = false;
+    progress.textContent = 'マイリストを読み込んでいます…';
+    select.innerHTML = '';
+    execBtn.disabled = true;
+
+    const res = await chrome.runtime.sendMessage({ action: 'fetchMyMylists' });
+    if (!res || !res.success) {
+      progress.textContent = (res && res.error) || 'マイリストを取得できませんでした';
+      return;
+    }
+    if (res.mylists.length === 0) {
+      progress.textContent = '公式マイリストがありません。先にニコニコ動画でマイリストを作成してください。';
+      return;
+    }
+    const settings = await chrome.runtime.sendMessage({ action: 'getSettings' }) || {};
+    res.mylists.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.itemsCount != null ? `${m.name}（${m.itemsCount}件）` : m.name;
+      if (settings.officialMylistId === m.id) opt.selected = true;
+      select.appendChild(opt);
+    });
+    progress.textContent = `${sendSelected.size}件を送信します`;
+    execBtn.disabled = false;
+  }
+
+  async function executeSendToOfficial() {
+    const select = document.getElementById('fv-send-mylist-select');
+    const mylistId = select.value;
+    if (!mylistId) return;
+    const mylistName = select.options[select.selectedIndex]?.textContent || '';
+    const removeAfter = document.getElementById('fv-send-remove-after').checked;
+    const progress = document.getElementById('fv-send-progress');
+    const execBtn = document.getElementById('btn-fv-send-modal-exec');
+    const cancelBtn = document.getElementById('btn-fv-send-modal-cancel');
+    execBtn.disabled = true; cancelBtn.disabled = true;
+
+    // 送信先を覚える（次回の初期選択にする）
+    try {
+      const settings = await chrome.runtime.sendMessage({ action: 'getSettings' }) || {};
+      settings.officialMylistId = mylistId;
+      await chrome.runtime.sendMessage({ action: 'saveSettings', settings });
+    } catch (e) { }
+
+    const targets = (currentVideos || []).filter(v => sendSelected.has(v.id));
+    let added = 0, duplicated = 0, failed = 0, removed = 0, skipped = 0, done = 0;
+    for (const video of targets) {
+      done++;
+      progress.textContent = `送信中… ${done}/${targets.length}件`;
+      const isNico = !video.site || video.site === 'niconico';
+      if (!isNico || !video.videoId) { skipped++; continue; }
+      const res = await chrome.runtime.sendMessage({ action: 'addToOfficialMylist', mylistId, itemId: video.videoId });
+      let okForRemove = false;
+      if (res && res.success) { added++; okForRemove = true; }
+      else if (res && res.duplicate) { duplicated++; okForRemove = true; }
+      else { failed++; }
+      if (removeAfter && okForRemove) {
+        await chrome.runtime.sendMessage({ action: 'removeVideo', videoDbId: video.id });
+        removed++;
+      }
+    }
+    progress.textContent = `完了：追加 ${added}件／追加済み ${duplicated}件／失敗 ${failed}件${skipped ? `／対象外 ${skipped}件` : ''}${removeAfter ? `／NicoListから削除 ${removed}件` : ''}（送信先：${mylistName}）`;
+    cancelBtn.disabled = false;
+    cancelBtn.textContent = '閉じる';
+    setSendMode(false);
+    await loadVideos();
+    loadLists();
   }
 
   async function handlePlay(shuffle) {

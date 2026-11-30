@@ -336,6 +336,8 @@ async function handleMessage(msg, sender) {
 
     // ─── マイリスト取得（CORS回避のためBG経由） ──
     case 'fetchMylistVideos': return await fetchMylistVideos(msg.mylistId);
+    case 'fetchMyMylists': return await fetchMyMylists();
+    case 'addToOfficialMylist': return await addToOfficialMylist(msg.mylistId, msg.itemId);
 
     // ─── 設定管理 ─────────────────────────────
     case 'getSettings':
@@ -752,6 +754,57 @@ async function fetchVideoInfo(videoId) {
 // ═════════════════════════════════════════════════════════════
 //  マイリスト取得
 // ═════════════════════════════════════════════════════════════
+
+// 自分の公式マイリスト一覧を取得する（ログイン必須）
+async function fetchMyMylists() {
+  try {
+    const response = await fetch('https://nvapi.nicovideo.jp/v1/users/me/mylists', {
+      credentials: 'include',
+      headers: { 'X-Frontend-Id': '6', 'X-Frontend-Version': '0', 'Referer': 'https://www.nicovideo.jp/', 'Origin': 'https://www.nicovideo.jp' }
+    });
+    if (response.status === 401 || response.status === 403) {
+      return { success: false, error: 'ニコニコ動画にログインしていないため、マイリストを取得できませんでした' };
+    }
+    if (!response.ok) return { success: false, error: `マイリスト取得に失敗しました (HTTP ${response.status})` };
+    const json = await response.json();
+    const raw = json.data?.mylists || json.data?.items || json.data || [];
+    const mylists = (Array.isArray(raw) ? raw : []).map(m => ({
+      id: String(m.id ?? m.mylistId ?? ''),
+      name: m.name ?? '(名称未設定)',
+      itemsCount: m.itemsCount ?? m.count ?? null
+    })).filter(m => m.id);
+    return { success: true, mylists };
+  } catch (e) {
+    return { success: false, error: 'マイリスト取得に失敗しました: ' + e.message };
+  }
+}
+
+// 公式マイリストへ動画を1件追加する（ログイン必須）。重複は duplicate: true で返す
+async function addToOfficialMylist(mylistId, itemId) {
+  try {
+    const response = await fetch(`https://nvapi.nicovideo.jp/v1/users/me/mylists/${encodeURIComponent(mylistId)}/items`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Frontend-Id': '6', 'X-Frontend-Version': '0', 'Referer': 'https://www.nicovideo.jp/', 'Origin': 'https://www.nicovideo.jp', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId, description: '' })
+    });
+    if (response.ok) return { success: true };
+    let code = '';
+    try {
+      const json = await response.json();
+      code = json.meta?.errorCode || json.data?.errorCode || json.error?.code || '';
+    } catch (e) { /* 本文なしのエラーはそのまま失敗扱い */ }
+    if (response.status === 401 || response.status === 403) {
+      return { success: false, error: 'ニコニコ動画にログインしていないため追加できませんでした' };
+    }
+    if (/DUPLICAT|ALREADY|EXIST/i.test(String(code))) {
+      return { success: false, duplicate: true };
+    }
+    return { success: false, error: `追加に失敗しました (HTTP ${response.status}${code ? ' / ' + code : ''})` };
+  } catch (e) {
+    return { success: false, error: '追加に失敗しました: ' + e.message };
+  }
+}
 
 async function fetchMylistVideos(mylistId) {
   try {
