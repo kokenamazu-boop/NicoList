@@ -27,8 +27,9 @@
   let viewMode = 'grid'; // 'grid' | 'list'
   let draggedItem = null;
   let currentVideos = [];
-  // 公式マイリスト送信モード（Fork版）
+  // 公式マイリスト送信／リスト間移動の選択モード（Fork版）
   let sendMode = false;
+  let selectionPurpose = 'official'; // 'official'（公式マイリストへ送る）| 'move'（別のリストへ移動）
   const sendSelected = new Set(); // video.id (DB id)
   let displayVideos = []; // 現在の表示順（Shift範囲選択用）
   let sendAnchorIndex = null; // 範囲選択の起点
@@ -90,7 +91,8 @@
   document.getElementById('btn-fv-play-cont').addEventListener('click', () => handlePlay(false));
   document.getElementById('btn-fv-play-shuffle').addEventListener('click', () => handlePlay(true));
   document.getElementById('btn-fv-refresh').addEventListener('click', handleRefreshVideos);
-  document.getElementById('btn-fv-send-official').addEventListener('click', () => setSendMode(!sendMode));
+  document.getElementById('btn-fv-send-official').addEventListener('click', () => toggleSelectionMode('official'));
+  document.getElementById('btn-fv-move-list').addEventListener('click', () => toggleSelectionMode('move'));
   document.getElementById('btn-fv-send-cancel').addEventListener('click', () => setSendMode(false));
   document.getElementById('btn-fv-send-all').addEventListener('click', () => {
     (currentVideos || []).forEach(v => sendSelected.add(v.id));
@@ -99,9 +101,13 @@
   document.getElementById('btn-fv-send-none').addEventListener('click', () => {
     sendSelected.clear(); updateSendBar(); filterAndRenderVideos();
   });
-  document.getElementById('btn-fv-send-exec').addEventListener('click', openSendModal);
+  document.getElementById('btn-fv-send-exec').addEventListener('click', () => {
+    if (selectionPurpose === 'move') openMoveModal(); else openSendModal();
+  });
   document.getElementById('btn-fv-send-modal-cancel').addEventListener('click', closeSendModal);
   document.getElementById('btn-fv-send-modal-exec').addEventListener('click', executeSendToOfficial);
+  document.getElementById('btn-fv-move-modal-cancel').addEventListener('click', closeMoveModal);
+  document.getElementById('btn-fv-move-modal-exec').addEventListener('click', executeMoveToList);
 
   // Fork版: 共有コード読込ボタンは無効化のため削除済み
 
@@ -622,7 +628,7 @@
         ${video.thumbnailUrl ? `<img src="${escapeHtml(video.thumbnailUrl)}" loading="lazy">` : ''}
       </a>
       <div class="fv-video-info">
-        ${sendMode ? `<span class="fv-send-check"><input type="checkbox" class="fv-send-checkbox" tabindex="-1" ${sendSelected.has(video.id) ? 'checked' : ''}> 公式マイリストへ送る</span>` : ''}
+        ${sendMode ? `<span class="fv-send-check"><input type="checkbox" class="fv-send-checkbox" tabindex="-1" ${sendSelected.has(video.id) ? 'checked' : ''}> ${selectionPurpose === 'move' ? '別のリストへ移動する' : '公式マイリストへ送る'}</span>` : ''}
         <a href="${watchUrl}" target="_blank" class="fv-video-title">${escapeHtml(video.title)}</a>
 
         <div class="fv-video-posted-date">${postedDateStr}</div>
@@ -699,14 +705,16 @@
   }
 
   // ═══════════════════════════════════════════════════════════
-  //  公式マイリストへ一括送信（Fork版）
+  //  公式マイリストへ一括送信／リスト間移動（Fork版）
   // ═══════════════════════════════════════════════════════════
   function updateSendBar() {
     const bar = document.getElementById('fv-send-bar');
     if (sendMode) { bar.classList.remove('hidden'); bar.style.display = 'flex'; }
     else { bar.classList.add('hidden'); bar.style.display = 'none'; }
     document.getElementById('fv-send-count').textContent = `${sendSelected.size}件選択中`;
-    document.getElementById('btn-fv-send-exec').disabled = sendSelected.size === 0;
+    const execBtn = document.getElementById('btn-fv-send-exec');
+    execBtn.disabled = sendSelected.size === 0;
+    execBtn.textContent = selectionPurpose === 'move' ? '移動先を選ぶ' : '送信先を選ぶ';
   }
 
   function setSendMode(on) {
@@ -714,6 +722,13 @@
     if (!on) { sendSelected.clear(); sendAnchorIndex = null; }
     updateSendBar();
     filterAndRenderVideos();
+  }
+
+  // 選択モードの切替：同じ目的のボタンで終了、別の目的のボタンで目的だけ切り替え（選択は保持）
+  function toggleSelectionMode(purpose) {
+    if (sendMode && selectionPurpose === purpose) { setSendMode(false); return; }
+    selectionPurpose = purpose;
+    setSendMode(true);
   }
 
   // カードクリックで選択を切り替える。Shift+クリックで前回クリック位置からの範囲をまとめて切り替える
@@ -822,6 +837,79 @@
       }
     }
     progress.textContent = `完了：追加 ${added}件／追加済み ${duplicated}件／失敗 ${failed}件${skipped ? `／対象外 ${skipped}件` : ''}${removeAfter ? `／NicoListから削除 ${removed}件` : ''}（送信先：${mylistName}）${failed ? `／失敗の理由：${firstError}` : ''}`;
+    cancelBtn.disabled = false;
+    cancelBtn.textContent = '閉じる';
+    setSendMode(false);
+    await loadVideos();
+    loadLists();
+  }
+
+  function closeMoveModal() {
+    document.getElementById('fv-modal-move').classList.add('hidden');
+  }
+
+  async function openMoveModal() {
+    if (sendSelected.size === 0) return;
+    const modal = document.getElementById('fv-modal-move');
+    const select = document.getElementById('fv-move-list-select');
+    const progress = document.getElementById('fv-move-progress');
+    const execBtn = document.getElementById('btn-fv-move-modal-exec');
+    const cancelBtn = document.getElementById('btn-fv-move-modal-cancel');
+    modal.classList.remove('hidden');
+    cancelBtn.textContent = 'キャンセル';
+    cancelBtn.disabled = false;
+    progress.textContent = 'リストを読み込んでいます…';
+    select.innerHTML = '';
+    execBtn.disabled = true;
+
+    const lists = await chrome.runtime.sendMessage({ action: 'getAllLists' }) || [];
+    const targets = lists.filter(l => l.id !== currentListId);
+    if (targets.length === 0) {
+      progress.textContent = '移動先のリストがありません。先に別のリストを作成してください。';
+      return;
+    }
+    const settings = await chrome.runtime.sendMessage({ action: 'getSettings' }) || {};
+    targets.forEach(l => {
+      const opt = document.createElement('option');
+      opt.value = l.id;
+      opt.textContent = l.videoCount != null ? `${l.name}（${l.videoCount}件）` : l.name;
+      if (settings.lastMoveListId === l.id) opt.selected = true;
+      select.appendChild(opt);
+    });
+    progress.textContent = `${sendSelected.size}件を移動します`;
+    execBtn.disabled = false;
+  }
+
+  async function executeMoveToList() {
+    const select = document.getElementById('fv-move-list-select');
+    const targetListId = select.value;
+    if (!targetListId) return;
+    const targetName = select.options[select.selectedIndex]?.textContent || '';
+    const removeAfter = document.getElementById('fv-move-remove-after').checked;
+    const progress = document.getElementById('fv-move-progress');
+    const execBtn = document.getElementById('btn-fv-move-modal-exec');
+    const cancelBtn = document.getElementById('btn-fv-move-modal-cancel');
+    execBtn.disabled = true; cancelBtn.disabled = true;
+
+    // 移動先を覚える（次回の初期選択にする）
+    try {
+      const settings = await chrome.runtime.sendMessage({ action: 'getSettings' }) || {};
+      settings.lastMoveListId = targetListId;
+      await chrome.runtime.sendMessage({ action: 'saveSettings', settings });
+    } catch (e) { }
+
+    const targets = (currentVideos || []).filter(v => sendSelected.has(v.id));
+    let moved = 0, duplicated = 0, failed = 0, done = 0;
+    let firstError = '';
+    for (const video of targets) {
+      done++;
+      progress.textContent = `${removeAfter ? '移動' : 'コピー'}中… ${done}/${targets.length}件`;
+      const res = await chrome.runtime.sendMessage({ action: 'moveVideoToList', videoDbId: video.id, targetListId, removeFromSource: removeAfter });
+      if (res && res.success) moved++;
+      else if (res && res.duplicate) duplicated++;
+      else { failed++; if (!firstError) firstError = (res && res.error) || '応答なし'; }
+    }
+    progress.textContent = `完了：${removeAfter ? '移動' : 'コピー'} ${moved}件／移動先に既にあり ${duplicated}件／失敗 ${failed}件（移動先：${targetName}）${removeAfter ? '' : '（元のリストにも残ります）'}${failed ? `／失敗の理由：${firstError}` : ''}`;
     cancelBtn.disabled = false;
     cancelBtn.textContent = '閉じる';
     setSendMode(false);

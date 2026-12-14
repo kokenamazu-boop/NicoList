@@ -418,6 +418,59 @@ class NicoListStorage {
     });
   }
 
+  /**
+   * 動画を別のリストへ移動（またはコピー）する
+   * メモ・登録日（addedAt）など元のレコードの内容をそのまま引き継ぐ
+   * @param {string} videoDbId - 動画のDB内ID
+   * @param {string} targetListId - 移動先リストID
+   * @param {boolean} removeFromSource - trueなら元のリストから削除する（移動）、falseなら残す（コピー）
+   * @returns {Promise<object>} { success, duplicate } または { success: false, error }
+   */
+  async moveVideoToList(videoDbId, targetListId, removeFromSource) {
+    const db = await this.open();
+
+    // 元の動画レコードを取得
+    const source = await new Promise((resolve, reject) => {
+      const tx = db.transaction('videos', 'readonly');
+      const request = tx.objectStore('videos').get(videoDbId);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = (e) => reject(new Error('動画の取得に失敗: ' + e.target.error));
+    });
+    if (!source) return { success: false, error: '動画が見つかりません' };
+    if (source.listId === targetListId) return { success: false, duplicate: true };
+
+    // 移動先に既にある場合は追加せず、重複として扱う
+    const exists = await this.isVideoInList(targetListId, source.videoId);
+    if (!exists) {
+      const copy = { ...source, id: this.generateId(), listId: targetListId };
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(['videos', 'lists'], 'readwrite');
+        tx.objectStore('videos').add(copy);
+
+        // 移動先リストのupdatedAtを更新
+        const listStore = tx.objectStore('lists');
+        const getReq = listStore.get(targetListId);
+        getReq.onsuccess = () => {
+          const list = getReq.result;
+          if (list) {
+            list.updatedAt = Date.now();
+            listStore.put(list);
+          }
+        };
+
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(new Error('動画の移動に失敗: ' + e.target.error));
+      });
+    }
+
+    // 移動の場合は元のリストから削除する（重複でも削除する。失敗時はここに来ない）
+    if (removeFromSource) {
+      await this.removeVideo(videoDbId);
+    }
+
+    return { success: !exists, duplicate: exists };
+  }
+
   // ═════════════════════════════════════════════════════════
   //  インポート / エクスポート
   // ═════════════════════════════════════════════════════════

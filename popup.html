@@ -73,6 +73,9 @@
         <button id="btn-send-official" class="action-btn" title="選択した動画をニコニコの公式マイリストへ送る">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
+        <button id="btn-move-list" class="action-btn" title="選択した動画を別のリストへ移動する">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 15 14 12 17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+        </button>
       </div>
     </div>
 
@@ -197,6 +200,23 @@
       <div class="modal-buttons">
         <button id="btn-modal-send-cancel" class="action-btn">キャンセル</button>
         <button id="btn-modal-send-exec" class="action-btn primary">送信する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- リスト間移動モーダル -->
+  <div id="modal-move" class="modal-overlay hidden">
+    <div class="modal-content">
+      <h3>別のリストへ移動する</h3>
+      <p class="settings-desc" style="margin:0;">移動先のリスト</p>
+      <select id="move-list-select" class="modal-input"></select>
+      <label style="display:flex; gap:8px; align-items:flex-start; font-size:12px; cursor:pointer; line-height:1.5;">
+        <input type="checkbox" id="move-remove-after" checked style="margin-top:2px;"> <span>移動後に元のリストから削除する（移動先に既にある動画も削除します。失敗した動画は残ります。チェックを外すとコピーになります）</span>
+      </label>
+      <div id="move-progress" style="font-size:12px; min-height:16px;"></div>
+      <div class="modal-buttons">
+        <button id="btn-modal-move-cancel" class="action-btn">キャンセル</button>
+        <button id="btn-modal-move-exec" class="action-btn primary">移動する</button>
       </div>
     </div>
   </div>

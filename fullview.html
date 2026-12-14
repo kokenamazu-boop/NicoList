@@ -83,6 +83,9 @@
           <button id="btn-fv-send-official" class="fv-action-btn" title="選択した動画をニコニコの公式マイリストへ送る">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> 公式へ送る
           </button>
+          <button id="btn-fv-move-list" class="fv-action-btn" title="選択した動画を別のリストへ移動する">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 15 14 12 17"/><line x1="9" y1="14" x2="15" y2="14"/></svg> リストへ移動
+          </button>
         </div>
         <div id="fv-send-bar" class="hidden" style="display:none; gap:8px; align-items:center; margin-top:8px;">
           <span id="fv-send-count" style="font-size:13px;">0件選択中</span>
@@ -123,6 +126,22 @@
       <div class="fv-modal-buttons">
         <button id="btn-fv-send-modal-cancel" class="fv-action-btn">キャンセル</button>
         <button id="btn-fv-send-modal-exec" class="fv-action-btn primary">送信する</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="fv-modal-move" class="fv-modal-overlay hidden">
+    <div class="fv-modal-content">
+      <h3>別のリストへ移動する</h3>
+      <p style="font-size:13px; margin:0;">移動先のリスト</p>
+      <select id="fv-move-list-select" class="fv-modal-input"></select>
+      <label style="display:flex; gap:8px; align-items:center; font-size:13px; cursor:pointer;">
+        <input type="checkbox" id="fv-move-remove-after" checked> 移動後に元のリストから削除する（移動先に既にある動画も削除します。失敗した動画は残ります。チェックを外すとコピーになります）
+      </label>
+      <div id="fv-move-progress" style="font-size:13px; min-height:18px;"></div>
+      <div class="fv-modal-buttons">
+        <button id="btn-fv-move-modal-cancel" class="fv-action-btn">キャンセル</button>
+        <button id="btn-fv-move-modal-exec" class="fv-action-btn primary">移動する</button>
       </div>
     </div>
   </div>

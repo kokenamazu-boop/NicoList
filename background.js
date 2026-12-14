@@ -310,6 +310,7 @@ async function handleMessage(msg, sender) {
     case 'getVideoCount': return await nicoListStorage.getVideoCount(msg.listId);
     case 'removeVideo': return await nicoListStorage.removeVideo(msg.videoDbId);
     case 'updateVideoMemo': return await nicoListStorage.updateVideoMemo(msg.videoDbId, msg.memo);
+    case 'moveVideoToList': return await nicoListStorage.moveVideoToList(msg.videoDbId, msg.targetListId, msg.removeFromSource);
     case 'isVideoInList': return await nicoListStorage.isVideoInList(msg.listId, msg.videoId);
 
     // ─── 連続再生 ─────────────────────────────
