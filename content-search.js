@@ -251,8 +251,40 @@
   }
 
   // ─── ボタンの注入 ───────────────────────────────────
+  function rectOf(el) {
+    try {
+      if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+      return el.getBoundingClientRect();
+    } catch (e) { return null; }
+  }
+  function hasThumbBox(r) { return !!r && r.width >= 80 && r.height >= 45; }
+
+  // ボタン／バッジの置き場を決める。リンク自体が箱を持たない構造
+  // （サムネイル容器の中で img だけが絶対配置されている等）では、
+  // サムネイルの実寸を持つ祖先を置き場にしないと位置がズレる
+  function findThumbHost(anchor, img) {
+    if (!img || hasThumbBox(rectOf(anchor))) return anchor;
+    const imgRect = rectOf(img);
+    if (!hasThumbBox(imgRect)) return anchor; // まだ寸法が取れない時は従来通り
+    let el = img.parentElement;
+    for (let i = 0; el && i < 6; i++) {
+      const r = rectOf(el);
+      if (r && Math.abs(r.width - imgRect.width) <= 32 && Math.abs(r.height - imgRect.height) <= 32) {
+        return el;
+      }
+      el = el.parentElement;
+    }
+    return anchor;
+  }
+
   function injectButton(anchor) {
-    if (anchor.dataset.nlSearchInjected) return;
+    if (anchor.dataset.nlSearchInjected) {
+      const rec = injected.find((r) => r.anchor === anchor);
+      if (rec && rec.btn.isConnected !== false) return;
+      // ボタンが再描画で消えていたら再注入する
+      delete anchor.dataset.nlSearchInjected;
+      if (rec) injected.splice(injected.indexOf(rec), 1);
+    }
     const href = anchor.getAttribute('href') || anchor.href || '';
     // ニコニコ内の watch リンクだけを対象にする（広告などの外部リンクを除外）
     if (!href.startsWith('/watch/') && !href.includes('nicovideo.jp/watch/')) return;
@@ -261,6 +293,38 @@
     const m = href.match(WATCH_RE);
     if (!m) return;
     const videoId = m[1];
+
+    // 置き場の決定（あとで見るは行全体がリンクでボタンが文章に重なるため、サムネイルの上に置く）
+    let host = anchor;
+    let onThumb = false;
+    if (IS_WATCH_LATER) {
+      const thumb = anchor.querySelector(THUMB_SEL);
+      if (thumb) {
+        host = thumb.tagName === 'IMG' ? (thumb.parentElement || anchor) : thumb;
+        host.classList.add('nl-thumb-host');
+        onThumb = true;
+      }
+    } else {
+      const img = anchor.querySelector('img');
+      const anchorRect = rectOf(anchor);
+      const imgRect = rectOf(img);
+      // レイアウトがまだ確定しておらず寸法が取れない時は、次回のスキャンに回す
+      if (anchorRect && imgRect && anchorRect.width < 10 && anchorRect.height < 10 && imgRect.width < 10 && imgRect.height < 10) {
+        return;
+      }
+      host = findThumbHost(anchor, img);
+      if (host !== anchor) {
+        host.classList.add('nl-thumb-host');
+        // 既に配置済みの要素の position は変えない（レイアウトを壊さないため）
+        try {
+          if (typeof getComputedStyle === 'function' && getComputedStyle(host).position !== 'static') {
+            host.classList.remove('nl-thumb-host');
+            host.classList.add('nl-thumb-host-positioned');
+          }
+        } catch (e) { /* 判定できなければそのまま */ }
+      }
+    }
+
     anchor.dataset.nlSearchInjected = '1';
     anchor.classList.add(ANCHOR_CLASS);
 
@@ -273,18 +337,9 @@
     btn.innerHTML = ICON_PLUS;
     btn.addEventListener('click', onBtnClick);
     btn.addEventListener('contextmenu', onBtnContextMenu);
-    // あとで見るでは行全体がリンクでボタンが文章に重なるため、サムネイルの上に置く
-    let host = anchor;
-    if (IS_WATCH_LATER) {
-      const thumb = anchor.querySelector(THUMB_SEL);
-      if (thumb) {
-        host = thumb.tagName === 'IMG' ? (thumb.parentElement || anchor) : thumb;
-        host.classList.add('nl-thumb-host');
-        btn.classList.add('nl-on-thumb');
-      }
-    }
+    if (onThumb) btn.classList.add('nl-on-thumb');
     host.appendChild(btn);
-    injected.push({ anchor, btn, videoId });
+    injected.push({ anchor, btn, videoId, host });
 
     checkAddedState(btn, videoId);
   }
@@ -431,7 +486,7 @@
     if (countsFetching) return;
     countsFetching = true;
     try {
-      const pending = injected.filter((r) => !countsChecked.has(r.videoId) && !r.anchor.querySelector('.nl-mylist-badge'));
+      const pending = injected.filter((r) => !countsChecked.has(r.videoId) && !(r.host || r.anchor).querySelector('.nl-mylist-badge'));
       if (!pending.length) { return; }
 
       const settings = await getSettings();
@@ -448,11 +503,11 @@
           hideCard(r.anchor);
           continue;
         }
-        if (r.anchor.querySelector('.nl-mylist-badge')) continue;
+        if ((r.host || r.anchor).querySelector('.nl-mylist-badge')) continue;
         const badge = document.createElement('span');
         badge.className = 'nl-mylist-badge';
         badge.textContent = `マイリスト ${n.toLocaleString('ja-JP')}`;
-        r.anchor.appendChild(badge);
+        (r.host || r.anchor).appendChild(badge);
       }
     } catch (e) {
       // 取得に失敗した時は表示しない（次回のスキャンで再試行する）
@@ -589,4 +644,7 @@
   observer.observe(document.documentElement, { childList: true, subtree: true });
 
   scan();
+  // レイアウト確定前に寸法が取れず見送った分を拾うための遅延スキャン
+  setTimeout(scan, 1000);
+  setTimeout(scan, 3000);
 })();

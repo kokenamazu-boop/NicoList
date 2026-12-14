@@ -31,6 +31,8 @@
 }
 
 .nl-search-anchor:hover .nl-search-add-btn,
+.nl-thumb-host:hover .nl-search-add-btn,
+.nl-thumb-host-positioned:hover .nl-search-add-btn,
 .nl-search-add-btn:focus-visible {
   opacity: 1;
   pointer-events: auto;
