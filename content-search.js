@@ -259,23 +259,115 @@
   }
   function hasThumbBox(r) { return !!r && r.width >= 80 && r.height >= 45; }
 
-  // ボタン／バッジの置き場を決める。リンク自体が箱を持たない構造
-  // （サムネイル容器の中で img だけが絶対配置されている等）では、
-  // サムネイルの実寸を持つ祖先を置き場にしないと位置がズレる
-  function findThumbHost(anchor, img) {
-    if (!img || hasThumbBox(rectOf(anchor))) return anchor;
-    const imgRect = rectOf(img);
-    if (!hasThumbBox(imgRect)) return anchor; // まだ寸法が取れない時は従来通り
-    let el = img.parentElement;
-    for (let i = 0; el && i < 6; i++) {
+  // サイト側CSSに配置を上書きされないよう、配置はインライン＋!importantで指定する
+  function setStyle(el, prop, value) {
+    try {
+      if (el.style && typeof el.style.setProperty === 'function') el.style.setProperty(prop, value, 'important');
+      else el.style[prop] = value;
+    } catch (e) { try { el.style[prop] = value; } catch (e2) { /* 無視 */ } }
+  }
+
+  // リンクの中でサムネイルの見た目を持つ一番大きい要素
+  function findThumbVisual(anchor) {
+    let best = null;
+    let bestArea = 0;
+    anchor.querySelectorAll('img, picture, canvas, [role="img"]').forEach((el) => {
       const r = rectOf(el);
-      if (r && Math.abs(r.width - imgRect.width) <= 32 && Math.abs(r.height - imgRect.height) <= 32) {
-        return el;
-      }
+      if (hasThumbBox(r) && r.width * r.height > bestArea) { best = el; bestArea = r.width * r.height; }
+    });
+    return best;
+  }
+
+  // ボタン／バッジの置き場を決める。リンク自体が箱を持たない・サムネイルと
+  // 位置がずれている構造では、実寸を持つ祖先を置き場にしてpxで配置する。
+  // 決められない時は null（呼び出し側が見送る）
+  function findThumbHost(anchor, visual) {
+    const anchorRect = rectOf(anchor);
+    if (!anchorRect) return anchor; // 寸法が取れない環境では従来通り
+    const visualRect = rectOf(visual);
+    const anchorOk = hasThumbBox(anchorRect) && (!visualRect ||
+      (Math.abs(anchorRect.top - visualRect.top) <= 40 && Math.abs(anchorRect.right - visualRect.right) <= 40));
+    if (anchorOk) return anchor;
+    if (!visual) return null;
+    let el = visual.parentElement;
+    for (let i = 0; el && i < 8; i++) {
+      if (hasThumbBox(rectOf(el))) return el;
       el = el.parentElement;
     }
-    return anchor;
+    return null;
   }
+
+  // サムネイルの見た目の矩形を基準に、ボタン／バッジの位置をpxで合わせる
+  function placeButton(rec) {
+    const btn = rec.btn;
+    setStyle(btn, 'position', 'absolute');
+    const hr = rectOf(rec.host);
+    const vr = rectOf(rec.visual);
+    if (hr && vr && hasThumbBox(vr)) {
+      setStyle(btn, 'top', Math.round(vr.top - hr.top + 6) + 'px');
+      setStyle(btn, 'right', Math.round(hr.right - vr.right + (rec.onThumb ? 4 : 44)) + 'px');
+    } else {
+      setStyle(btn, 'top', rec.onThumb ? '4px' : '6px');
+      setStyle(btn, 'right', rec.onThumb ? '4px' : '44px');
+    }
+  }
+  function placeBadge(rec, badge) {
+    setStyle(badge, 'position', 'absolute');
+    const hr = rectOf(rec.host);
+    const vr = rectOf(rec.visual);
+    if (hr && vr && hasThumbBox(vr)) {
+      setStyle(badge, 'left', Math.round(vr.left - hr.left + 6) + 'px');
+      setStyle(badge, 'bottom', Math.round(hr.bottom - vr.bottom + 6) + 'px');
+    } else {
+      setStyle(badge, 'left', '6px');
+      setStyle(badge, 'bottom', '6px');
+    }
+  }
+  function replaceAll() {
+    for (const rec of injected) {
+      if (rec.btn.isConnected === false) continue;
+      placeButton(rec);
+      if (rec.badge && rec.badge.isConnected !== false) placeBadge(rec, rec.badge);
+    }
+  }
+
+  // 配置がサムネイルから外れていたら、原因調査用の診断を画面に出す（クリックで閉じる）
+  let diagShown = false;
+  function checkPlacement() {
+    replaceAll();
+    if (diagShown || IS_WATCH_LATER) return;
+    const rec = injected.find((r) => r.visual && hasThumbBox(rectOf(r.visual)) && r.btn.isConnected !== false);
+    if (!rec) return;
+    const vr = rectOf(rec.visual);
+    const br = rectOf(rec.btn);
+    if (!vr || !br) return;
+    const cx = br.left + br.width / 2;
+    const cy = br.top + br.height / 2;
+    if (cx >= vr.left - 10 && cx <= vr.right + 10 && cy >= vr.top - 10 && cy <= vr.bottom + 10) return;
+    diagShown = true;
+    const fmt = (el) => {
+      if (!el) return 'なし';
+      const r = rectOf(el);
+      let pos = '?', disp = '?';
+      try { const cs = getComputedStyle(el); pos = cs.position; disp = cs.display; } catch (e) { /* 無視 */ }
+      const cls = String(el.className || '').slice(0, 60);
+      return `${el.tagName}.${cls} [${r ? [r.left, r.top, r.width, r.height].map(Math.round).join(',') : '?'}] ${pos}/${disp}`;
+    };
+    const chain = [];
+    let el = rec.visual;
+    for (let i = 0; el && i < 8; i++) { chain.push(fmt(el)); el = el.parentElement; }
+    const box = document.createElement('div');
+    box.className = 'nl-diag';
+    box.textContent = 'NicoList診断 v1.2.25（クリックで閉じる）\n' +
+      'ボタン: ' + fmt(rec.btn) + '\n' +
+      'リンク: ' + fmt(rec.anchor) + '\n' +
+      '置き場: ' + fmt(rec.host) + '\n' +
+      'サムネイルからの祖先:\n' + chain.join('\n');
+    box.addEventListener('click', () => box.remove());
+    document.body.appendChild(box);
+  }
+
+  const deferCounts = new WeakMap();
 
   function injectButton(anchor) {
     if (anchor.dataset.nlSearchInjected) {
@@ -296,23 +388,27 @@
 
     // 置き場の決定（あとで見るは行全体がリンクでボタンが文章に重なるため、サムネイルの上に置く）
     let host = anchor;
+    let visual = null;
     let onThumb = false;
     if (IS_WATCH_LATER) {
       const thumb = anchor.querySelector(THUMB_SEL);
       if (thumb) {
+        visual = thumb;
         host = thumb.tagName === 'IMG' ? (thumb.parentElement || anchor) : thumb;
         host.classList.add('nl-thumb-host');
         onThumb = true;
       }
     } else {
-      const img = anchor.querySelector('img');
-      const anchorRect = rectOf(anchor);
-      const imgRect = rectOf(img);
-      // レイアウトがまだ確定しておらず寸法が取れない時は、次回のスキャンに回す
-      if (anchorRect && imgRect && anchorRect.width < 10 && anchorRect.height < 10 && imgRect.width < 10 && imgRect.height < 10) {
-        return;
+      visual = findThumbVisual(anchor);
+      host = findThumbHost(anchor, visual);
+      if (!host) {
+        // レイアウト未確定などで置き場が決められない時は次回のスキャンに回す。
+        // 何度も決められない場合は従来通りリンクの中に入れる
+        const n = (deferCounts.get(anchor) || 0) + 1;
+        deferCounts.set(anchor, n);
+        if (n <= 5) return;
+        host = anchor;
       }
-      host = findThumbHost(anchor, img);
       if (host !== anchor) {
         host.classList.add('nl-thumb-host');
         // 既に配置済みの要素の position は変えない（レイアウトを壊さないため）
@@ -320,6 +416,13 @@
           if (typeof getComputedStyle === 'function' && getComputedStyle(host).position !== 'static') {
             host.classList.remove('nl-thumb-host');
             host.classList.add('nl-thumb-host-positioned');
+          }
+        } catch (e) { /* 判定できなければそのまま */ }
+      } else {
+        // リンクが static の時だけ relative にする（absolute 配置のリンクを壊さない）
+        try {
+          if (typeof getComputedStyle !== 'function' || getComputedStyle(anchor).position === 'static') {
+            anchor.style.position = 'relative';
           }
         } catch (e) { /* 判定できなければそのまま */ }
       }
@@ -339,7 +442,9 @@
     btn.addEventListener('contextmenu', onBtnContextMenu);
     if (onThumb) btn.classList.add('nl-on-thumb');
     host.appendChild(btn);
-    injected.push({ anchor, btn, videoId, host });
+    const rec = { anchor, btn, videoId, host, visual, onThumb, badge: null };
+    injected.push(rec);
+    placeButton(rec);
 
     checkAddedState(btn, videoId);
   }
@@ -508,6 +613,8 @@
         badge.className = 'nl-mylist-badge';
         badge.textContent = `マイリスト ${n.toLocaleString('ja-JP')}`;
         (r.host || r.anchor).appendChild(badge);
+        r.badge = badge;
+        placeBadge(r, badge);
       }
     } catch (e) {
       // 取得に失敗した時は表示しない（次回のスキャンで再試行する）
@@ -644,7 +751,15 @@
   observer.observe(document.documentElement, { childList: true, subtree: true });
 
   scan();
-  // レイアウト確定前に寸法が取れず見送った分を拾うための遅延スキャン
-  setTimeout(scan, 1000);
-  setTimeout(scan, 3000);
+  // レイアウト確定前に見送った分の注入と、配置の再調整・ズレ検知
+  setTimeout(() => { scan(); checkPlacement(); }, 1000);
+  setTimeout(() => { scan(); checkPlacement(); }, 3000);
+  setTimeout(() => { scan(); checkPlacement(); }, 6000);
+  let resizeTimer = null;
+  if (typeof addEventListener === 'function') {
+    addEventListener('resize', () => {
+      if (resizeTimer) return;
+      resizeTimer = setTimeout(() => { resizeTimer = null; replaceAll(); }, 200);
+    });
+  }
 })();
