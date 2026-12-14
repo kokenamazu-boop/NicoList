@@ -339,42 +339,6 @@
     }
   }
 
-  // 配置がサムネイルから外れていたら、原因調査用の診断を画面に出す（クリックで閉じる）
-  let diagShown = false;
-  function checkPlacement() {
-    replaceAll();
-    if (diagShown || IS_WATCH_LATER) return;
-    const rec = injected.find((r) => r.visual && hasThumbBox(rectOf(r.visual)) && r.btn.isConnected !== false);
-    if (!rec) return;
-    const vr = rectOf(rec.visual);
-    const br = rectOf(rec.btn);
-    if (!vr || !br) return;
-    const cx = br.left + br.width / 2;
-    const cy = br.top + br.height / 2;
-    if (cx >= vr.left - 10 && cx <= vr.right + 10 && cy >= vr.top - 10 && cy <= vr.bottom + 10) return;
-    diagShown = true;
-    const fmt = (el) => {
-      if (!el) return 'なし';
-      const r = rectOf(el);
-      let pos = '?', disp = '?';
-      try { const cs = getComputedStyle(el); pos = cs.position; disp = cs.display; } catch (e) { /* 無視 */ }
-      const cls = String(el.className || '').slice(0, 60);
-      return `${el.tagName}.${cls} [${r ? [r.left, r.top, r.width, r.height].map(Math.round).join(',') : '?'}] ${pos}/${disp}`;
-    };
-    const chain = [];
-    let el = rec.visual;
-    for (let i = 0; el && i < 8; i++) { chain.push(fmt(el)); el = el.parentElement; }
-    const box = document.createElement('div');
-    box.className = 'nl-diag';
-    box.textContent = 'NicoList診断 v1.2.26（クリックで閉じる）\n' +
-      'ボタン: ' + fmt(rec.btn) + '\n' +
-      'リンク: ' + fmt(rec.anchor) + '\n' +
-      '置き場: ' + fmt(rec.host) + '\n' +
-      'サムネイルからの祖先:\n' + chain.join('\n');
-    box.addEventListener('click', () => box.remove());
-    document.body.appendChild(box);
-  }
-
   const deferCounts = new WeakMap();
 
   function injectButton(anchor) {
@@ -764,10 +728,10 @@
   observer.observe(document.documentElement, { childList: true, subtree: true });
 
   scan();
-  // レイアウト確定前に見送った分の注入と、配置の再調整・ズレ検知
-  setTimeout(() => { scan(); checkPlacement(); }, 1000);
-  setTimeout(() => { scan(); checkPlacement(); }, 3000);
-  setTimeout(() => { scan(); checkPlacement(); }, 6000);
+  // レイアウト確定前に見送った分の注入と、配置の再調整
+  setTimeout(() => { scan(); replaceAll(); }, 1000);
+  setTimeout(() => { scan(); replaceAll(); }, 3000);
+  setTimeout(() => { scan(); replaceAll(); }, 6000);
   let resizeTimer = null;
   if (typeof addEventListener === 'function') {
     addEventListener('resize', () => {
