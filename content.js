@@ -37,6 +37,15 @@
     return 'niconico';
   }
 
+  // 再生中の動画要素を取得する。セレクタのカンマ区切りは文書順で最初に当たった要素を返すため、
+  // 本編プレイヤーを優先するよう順番に探す（無関係な video 要素の ended で誤スキップしないため）
+  function findVideoElement() {
+    return document.querySelector('video[data-name="video-content"]')
+      || document.querySelector('bwp-video')
+      || document.querySelector('video')
+      || document.querySelector('audio[src^="blob:"], audio[src], audio');
+  }
+
   // ═════════════════════════════════════════════════════════
   //  動画情報取得 (v1.5: さらに堅牢なデータパース)
   // ═════════════════════════════════════════════════════════
@@ -744,6 +753,26 @@
     cachedNextUrl = playbackState.nextUrl || null;
     showPlaybackPanel(playbackState);
     attachVideoEndedListener();
+
+    // 前の動画が途中で次へ進んでいたら知らせる（早期スキップの診断用）
+    try {
+      const { nicolistPrematureSkip } = await chrome.storage.local.get('nicolistPrematureSkip');
+      if (nicolistPrematureSkip) {
+        await chrome.storage.local.remove('nicolistPrematureSkip');
+        if (Date.now() - nicolistPrematureSkip.at < 60000) {
+          const reasonLabels = {
+            'ended-confirmed': '終了検知',
+            'watchdog-notfound': '要素未検出',
+            'watchdog-notstarted': '開始失敗検知',
+            'watchdog-stall': '停滞検知',
+            'watchdog-paused-end': '停止検知',
+            'sc-ui': 'UI検知'
+          };
+          const label = reasonLabels[nicolistPrematureSkip.reason] || nicolistPrematureSkip.reason;
+          showToast(`前の動画は${nicolistPrematureSkip.ct}秒/${nicolistPrematureSkip.dur}秒で次へ進みました（${label}）`, 'info');
+        }
+      }
+    } catch (e) { }
   }
 
   // v2.0: ループ動画バグ修正 + 提供表示バグ修正
@@ -782,7 +811,7 @@
     }
 
     let videoFindTimeout = setTimeout(() => {
-      const video = document.querySelector('video[data-name="video-content"], bwp-video, video, audio[src^="blob:"], audio[src], audio');
+      const video = findVideoElement();
       const hasErrorUI = document.querySelector('.ErrorPage, .VideoViewPage-error, .error-message, #common-error-page, .MessageContainer');
       
       const scPlayBtn = document.querySelector('.playControl, button.playControl, .sc-button-play');
@@ -792,7 +821,9 @@
         (scPlayBtn.getAttribute('aria-label') && scPlayBtn.getAttribute('aria-label').toLowerCase().includes('pause'))
       );
 
-      if (playbackState && playbackState.isPlaying && (!video || hasErrorUI)) {
+      // 実際に再生が進んでいる場合は、エラーUIらしき要素があってもスキップしない
+      const isActuallyPlaying = video && !video.paused && video.currentTime > 0;
+      if (playbackState && playbackState.isPlaying && (!video || hasErrorUI) && !isActuallyPlaying) {
         if (isSCPlaying) {
            console.log('NicoList: [Watchdog] オーディオ要素が見つかりませんが、SoundCloudで再生中UIのためスキップを猶予します');
            return;
@@ -801,12 +832,12 @@
         if (watchdogTimer) { clearInterval(watchdogTimer); watchdogTimer = null; }
         if (scKickInterval) { clearInterval(scKickInterval); scKickInterval = null; }
         clearTimeout(videoFindTimeout);
-        onVideoEnded(true); // ウォッチドッグからの強制遷移なのでガードをバイパス
+        onVideoEnded('watchdog-notfound');
       }
     }, 5000);
 
     const attach = () => {
-      const video = document.querySelector('video[data-name="video-content"], bwp-video, video, audio[src^="blob:"], audio[src], audio');
+      const video = findVideoElement();
       const isSC = getCurrentSite() === 'soundcloud';
       if (video || isSC) {
         clearTimeout(videoFindTimeout);
@@ -841,15 +872,17 @@
           loopObserver.observe(video, { attributes: true, attributeFilter: ['loop'] });
 
           // === endedイベントリスナー ===
-          video.removeEventListener('ended', onVideoEnded);
-          video.addEventListener('ended', onVideoEnded, { once: true });
+          // 直接 onVideoEnded を渡すと Event オブジェクトが引数に入り誤発火ガードを素通りするため、必ずラッパー経由にする
+          video.removeEventListener('ended', handleEndedEvent);
+          video.addEventListener('ended', handleEndedEvent, { once: true });
         }
 
         // === 提供表示バグ修正: 再生時間監視watchdog ===
         let lastTime = -1;
         let stallCount = 0;
         let notStartedCount = 0;
-        let maxReachedTime = 0; // SoundCloud用：どこまで再生されたかの記録
+        let maxReachedTime = 0; // どこまで再生されたかの記録（開始直後の誤スキップ防止に使う）
+        let lastDur = null; // 前回tickのduration（読み込み直後は値が安定しないため、停滞判定には安定を要求する）
         watchdogTimer = setInterval(() => {
           // SoundCloud用のUIベース終了検知フォールバック (最優先)
           if (getCurrentSite() === 'soundcloud') {
@@ -884,7 +917,7 @@
                 if (isEnded) {
                   console.log(`NicoList: [SoundCloud] UI表示上で再生終了・切り替わりを検知しました (${pMatch[0]} / ${dMatch[0]})`);
                   clearInterval(watchdogTimer); watchdogTimer = null;
-                  onVideoEnded(true); // forceSkip = true でガードをバイパス
+                  onVideoEnded('sc-ui');
                   return;
                 }
               }
@@ -892,7 +925,7 @@
           }
 
           // 最新のvideo/audio要素を再取得
-          const currentVideo = document.querySelector('video[data-name="video-content"], bwp-video, video, audio[src^="blob:"], audio[src], audio');
+          const currentVideo = findVideoElement();
           if (!currentVideo || (currentVideo.paused && currentVideo.ended)) {
             if (getCurrentSite() === 'soundcloud') {
               return; // SoundCloudの場合はUI監視を継続するためタイマーを止めない
@@ -904,6 +937,11 @@
 
           const ct = currentVideo.currentTime;
           const dur = currentVideo.duration;
+          if (getCurrentSite() !== 'soundcloud' && ct > maxReachedTime) {
+            maxReachedTime = ct;
+          }
+          // durationが前回tickとほぼ同じ＝読み込みが落ち着いている
+          const durStable = Number.isFinite(dur) && dur > 0 && lastDur != null && Math.abs(dur - lastDur) < 0.5;
 
           const playBtn = document.querySelector('.heroPlayButton, .playControl, button.playControl, .sc-button-play, .bpx-player-ctrl-play, .bpx-player-video-area');
           const isPlayingUI = playBtn && (
@@ -914,7 +952,8 @@
           );
 
           // 5秒間再生が開始されないタイムアウト
-          if (ct === 0 && video.paused) {
+          // 一度でも再生が進んだ動画には使わない（ソース切替で位置が0に戻っただけの誤判定を防ぐ）
+          if (ct === 0 && currentVideo.paused && maxReachedTime < 0.5) {
             if (isPlayingUI) {
               notStartedCount = 0; // UI上再生中なら猶予
             } else {
@@ -923,7 +962,7 @@
             if (notStartedCount >= 5) {
               console.log('NicoList: [Watchdog] 5秒間動画が開始されません。強制的に次へ遷移します');
               clearInterval(watchdogTimer); watchdogTimer = null;
-              onVideoEnded();
+              onVideoEnded('watchdog-notstarted');
               return;
             }
           } else {
@@ -932,12 +971,13 @@
 
           // ケース1: 動画の末尾近くで停滞している
           // (SoundCloudの場合ダミーaudioのdurationによる誤爆を防ぐため、再生中UIなら停滞と見なさない)
-          if (dur && ct >= dur - 2 && Math.abs(ct - lastTime) < 0.1 && !isPlayingUI) {
+          // 冒頭での誤判定を防ぐため、10秒以上再生が進んでいて duration が安定している場合だけ判定する
+          if (durStable && ct > 10 && ct >= dur - 2 && Math.abs(ct - lastTime) < 0.1 && !isPlayingUI) {
             stallCount++;
             if (stallCount >= 3) {
               console.log('NicoList: [Watchdog] 動画末尾で停滞を検知、強制的に次へ遷移します');
               clearInterval(watchdogTimer); watchdogTimer = null;
-              onVideoEnded();
+              onVideoEnded('watchdog-stall');
               return;
             }
           } else {
@@ -945,17 +985,18 @@
           }
 
           // ケース2: 一時停止状態が異常に長い(paused && !ended)
-          if (video.paused && !video.ended && dur && ct >= dur - 3 && !isPlayingUI) {
+          if (currentVideo.paused && !currentVideo.ended && durStable && ct > 10 && ct >= dur - 3 && !isPlayingUI) {
             stallCount += 2;
             if (stallCount >= 5) {
               console.log('NicoList: [Watchdog] paused状態で末尾付近、強制的に次へ遷移します');
               clearInterval(watchdogTimer); watchdogTimer = null;
-              onVideoEnded();
+              onVideoEnded('watchdog-paused-end');
               return;
             }
           }
 
           lastTime = ct;
+          lastDur = dur;
         }, 1000);
 
         return true;
@@ -988,24 +1029,66 @@
     }
   }
 
-  async function onVideoEnded(forceSkip = false) {
-    // 誤発火防止: 再生開始から5秒未満、かつSoundCloudで再生中UIである場合はスキップを無視する
-    // ただし forceSkip === true (ウォッチドッグなどからの明示的な終了判定) の場合はガードをバイパスする
-    const video = document.querySelector('video[data-name="video-content"], bwp-video, video, audio[src^="blob:"], audio[src], audio');
-    if (!forceSkip && video && getCurrentSite() === 'soundcloud') {
-      const scPlayBtn = document.querySelector('.playControl, button.playControl');
-      const isSCPlaying = scPlayBtn && (
-        scPlayBtn.classList.contains('playing') || 
-        (scPlayBtn.title && scPlayBtn.title.toLowerCase().includes('pause')) ||
-        (scPlayBtn.getAttribute('aria-label') && scPlayBtn.getAttribute('aria-label').toLowerCase().includes('pause'))
-      );
-      if (video.currentTime < 5 && isSCPlaying) {
-        console.log('NicoList: [ended] 5秒未満でのendedイベント誤検出を無視します (currentTime:', video.currentTime, ')');
-        video.removeEventListener('ended', onVideoEnded);
-        video.addEventListener('ended', () => onVideoEnded(false), { once: true });
+  // endedイベント専用ハンドラ（Eventオブジェクトを onVideoEnded の引数に入れないため）
+  function handleEndedEvent() {
+    onVideoEnded('ended');
+  }
+
+  // 次の動画へ進む。reason は 'ended'（終了イベント）/ 'manual'（手動スキップ）/
+  // 'watchdog-*'・'sc-ui'（監視による強制遷移）など、進んだ理由
+  async function onVideoEnded(reason = 'ended') {
+    const video = findVideoElement();
+    const ct = video ? video.currentTime : null;
+    const dur = video ? video.duration : null;
+    const durKnown = Number.isFinite(dur) && dur > 0;
+
+    if (reason === 'ended' && video) {
+      // 誤発火防止（SoundCloud）: 再生開始から5秒未満で再生中UIならスキップを無視する
+      if (getCurrentSite() === 'soundcloud') {
+        const scPlayBtn = document.querySelector('.playControl, button.playControl');
+        const isSCPlaying = scPlayBtn && (
+          scPlayBtn.classList.contains('playing') ||
+          (scPlayBtn.title && scPlayBtn.title.toLowerCase().includes('pause')) ||
+          (scPlayBtn.getAttribute('aria-label') && scPlayBtn.getAttribute('aria-label').toLowerCase().includes('pause'))
+        );
+        if (ct < 5 && isSCPlaying) {
+          console.log('NicoList: [ended] 5秒未満でのendedイベント誤検出を無視します (currentTime:', ct, ')');
+          video.removeEventListener('ended', handleEndedEvent);
+          video.addEventListener('ended', handleEndedEvent, { once: true });
+          return;
+        }
+      }
+
+      // 誤発火防止（全サイト）: 終了位置が動画の長さと合わない ended は、
+      // プレイヤーのソース切替などで出た誤発火の疑い。少し待って再生が続くか確認する
+      const suspicious = durKnown ? (ct < dur - 5) : (ct < 5);
+      if (suspicious) {
+        console.log(`NicoList: [ended] 終了位置が動画の長さと合わないため誤発火の疑い (${ct.toFixed(1)}s / ${durKnown ? dur.toFixed(1) + 's' : '長さ不明'})。2秒待って再確認します`);
+        setTimeout(() => {
+          const v = findVideoElement();
+          const resumed = v && (!v.paused || v.currentTime > ct + 0.5);
+          if (resumed) {
+            console.log('NicoList: [ended] 再生が続いているため誤発火として無視し、終了検知を張り直します');
+            v.removeEventListener('ended', handleEndedEvent);
+            v.addEventListener('ended', handleEndedEvent, { once: true });
+          } else {
+            console.log('NicoList: [ended] 再生が再開しなかったため終了として次へ進みます');
+            onVideoEnded('ended-confirmed');
+          }
+        }, 2000);
         return;
       }
     }
+
+    // 途中で次へ進んだ場合は記録し、次の動画で知らせる（早期スキップの診断用）
+    if (reason !== 'manual' && ct != null && durKnown && ct < dur - 5) {
+      try {
+        await chrome.storage.local.set({
+          nicolistPrematureSkip: { reason, ct: Math.round(ct), dur: Math.round(dur), at: Date.now() }
+        });
+      } catch (e) { }
+    }
+    console.log(`NicoList: 次の動画へ進みます (理由: ${reason}, 位置: ${ct != null ? ct.toFixed(1) : '?'}s / ${durKnown ? dur.toFixed(1) : '?'}s)`);
 
     if (cachedNextUrl) {
       location.href = cachedNextUrl;
@@ -1053,7 +1136,7 @@
       showToast('連続再生を停止', 'info');
     };
 
-    document.getElementById('nicolist-panel-skip').addEventListener('click', onVideoEnded);
+    document.getElementById('nicolist-panel-skip').addEventListener('click', () => onVideoEnded('manual'));
     document.getElementById('nicolist-panel-stop').addEventListener('click', stopPlaybackAndRemove);
     // v2.1: ×ボタンで閉じたら再生停止
     document.getElementById('nicolist-panel-close').addEventListener('click', stopPlaybackAndRemove);
