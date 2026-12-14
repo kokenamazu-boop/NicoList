@@ -278,20 +278,28 @@
     return best;
   }
 
-  // ボタン／バッジの置き場を決める。リンク自体が箱を持たない・サムネイルと
-  // 位置がずれている構造では、実寸を持つ祖先を置き場にしてpxで配置する。
+  // 置き場として使える要素か。インライン要素は、中にブロック要素があると
+  // 絶対配置の基準（containing block）が断片化して位置が大きくズレるため使わない。
+  // 他の動画カードまで含む大きな入れ物も使わない（ホバーで全部出てしまうため）
+  function isUsableHost(el) {
+    if (!hasThumbBox(rectOf(el))) return false;
+    try {
+      if (typeof getComputedStyle === 'function' && getComputedStyle(el).display === 'inline') return false;
+    } catch (e) { /* 判定できなければ使えるものとして扱う */ }
+    const thumbs = Array.from(el.querySelectorAll('a[href*="/watch/"]')).filter((a) => a.querySelector('img'));
+    return thumbs.length <= 1;
+  }
+
+  // ボタン／バッジの置き場を決める。サムネイルの見た目から上へ辿り、
+  // 最初に見つかった使える要素（サムネイル容器そのものが理想）を置き場にする。
   // 決められない時は null（呼び出し側が見送る）
   function findThumbHost(anchor, visual) {
     const anchorRect = rectOf(anchor);
     if (!anchorRect) return anchor; // 寸法が取れない環境では従来通り
-    const visualRect = rectOf(visual);
-    const anchorOk = hasThumbBox(anchorRect) && (!visualRect ||
-      (Math.abs(anchorRect.top - visualRect.top) <= 40 && Math.abs(anchorRect.right - visualRect.right) <= 40));
-    if (anchorOk) return anchor;
-    if (!visual) return null;
+    if (!visual) return hasThumbBox(anchorRect) ? anchor : null;
     let el = visual.parentElement;
     for (let i = 0; el && i < 8; i++) {
-      if (hasThumbBox(rectOf(el))) return el;
+      if (isUsableHost(el)) return el;
       el = el.parentElement;
     }
     return null;
@@ -358,7 +366,7 @@
     for (let i = 0; el && i < 8; i++) { chain.push(fmt(el)); el = el.parentElement; }
     const box = document.createElement('div');
     box.className = 'nl-diag';
-    box.textContent = 'NicoList診断 v1.2.25（クリックで閉じる）\n' +
+    box.textContent = 'NicoList診断 v1.2.26（クリックで閉じる）\n' +
       'ボタン: ' + fmt(rec.btn) + '\n' +
       'リンク: ' + fmt(rec.anchor) + '\n' +
       '置き場: ' + fmt(rec.host) + '\n' +
@@ -419,9 +427,14 @@
           }
         } catch (e) { /* 判定できなければそのまま */ }
       } else {
-        // リンクが static の時だけ relative にする（absolute 配置のリンクを壊さない）
+        // リンクが static の時だけ relative に、inline の時だけ block にする
+        // （absolute 配置のリンクを壊さず、絶対配置の基準もまともに保つ）
         try {
-          if (typeof getComputedStyle !== 'function' || getComputedStyle(anchor).position === 'static') {
+          if (typeof getComputedStyle === 'function') {
+            const cs = getComputedStyle(anchor);
+            if (cs.position === 'static') anchor.style.position = 'relative';
+            if (cs.display === 'inline') anchor.style.display = 'block';
+          } else {
             anchor.style.position = 'relative';
           }
         } catch (e) { /* 判定できなければそのまま */ }
